@@ -5,7 +5,8 @@
     <ReleaseVersion>0.1.0.0</ReleaseVersion>
     <SynchReleaseVersion>false</SynchReleaseVersion>
     <PackageId>am.kon.packages.dac.doris</PackageId>
-    <PackageVersion>0.1.0.1</PackageVersion>
+    <!-- Give consumers a new package version for the driver upgrade and the connection-opening fix. -->
+    <PackageVersion>0.1.0.2</PackageVersion>
     <Authors>Konakov Sergey</Authors>
     <Description>Data Access Component implementing functionality to interact with Apache Doris via its MySQL-compatible protocol, mirroring the DAC API.</Description>
     <RepositoryUrl>https://github.com/konak/am.kon.packages.dac.doris</RepositoryUrl>
@@ -18,7 +19,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MySql.Data" Version="9.5.0" />
+    <!-- 26.10.0 still reuses mutable failover settings. Keep the open gate when upgrading this dependency. -->
+    <PackageReference Include="MySql.Data" Version="26.10.0" />
     <PackageReference Include="am.kon.packages.dac.common" Version="0.1.0.3" />
     <PackageReference Include="am.kon.packages.dac.primitives" Version="0.1.0.8" />
   </ItemGroup>

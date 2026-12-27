@@ -18,7 +18,15 @@ public partial class DataBase
 
         try
         {
-            command = new MySqlCommand(sql, new MySqlConnection(_connectionString))
+            // Reject invalid targets before the explicit open so a bad call never touches the database.
+            if (dataOut is not DataTable && dataOut is not DataSet)
+            {
+                if (throwSystemException)
+                    throw new DacGenericException(Messages.FILL_DATA_INVALID_TYPE_PASSED + typeof(T));
+                return;
+            }
+
+            command = new MySqlCommand(sql)
             {
                 CommandType = commandType
             };
@@ -33,6 +41,19 @@ public partial class DataBase
 
             if (parameters != null && parameters.Length > 0)
                 command.Parameters.AddRange(parameters);
+
+            // Fill would implicitly open a closed connection outside our gate. Protect the constructor
+            // and Open together with async callers, then allow row transfer to run concurrently.
+            OpenGate.Wait(_cancellationToken);
+            try
+            {
+                command.Connection = new MySqlConnection(_connectionString);
+                command.Connection.Open();
+            }
+            finally
+            {
+                OpenGate.Release();
+            }
 
             adapter = new MySqlDataAdapter(command);
 
@@ -50,11 +71,6 @@ public partial class DataBase
                         adapter.Fill(dataSet);
                     else
                         adapter.Fill(dataSet, startRecord, maxRecords, string.Empty);
-                    break;
-
-                default:
-                    if (throwSystemException)
-                        throw new DacGenericException(Messages.FILL_DATA_INVALID_TYPE_PASSED + typeof(T));
                     break;
             }
 
@@ -90,6 +106,7 @@ public partial class DataBase
             {
                 try
                 {
+                    // Fill leaves a connection open when the caller opened it explicitly.
                     command.Connection?.Close();
                 }
                 catch (Exception ex)
