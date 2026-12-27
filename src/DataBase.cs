@@ -15,6 +15,10 @@ namespace am.kon.packages.dac.doris;
 /// </summary>
 public partial class DataBase : IDataBase
 {
+    // MySql.Data caches mutable connection settings across DataBase instances when failover is active.
+    // Sync and async callers must share one gate because either path can rewrite those settings on open.
+    private static readonly SemaphoreSlim OpenGate = new(1, 1);
+
     private readonly string _connectionString;
     private readonly CancellationToken _cancellationToken;
 
@@ -34,6 +38,31 @@ public partial class DataBase : IDataBase
         _cancellationToken = cancellationToken;
     }
 
+    private async Task<MySqlConnection> OpenConnectionAsync()
+    {
+        // Acquire before construction (cache lookup) and keep the gate through OpenAsync (host selection).
+        // A cancelled waiter never owns the gate and must never release it.
+        await OpenGate.WaitAsync(_cancellationToken).ConfigureAwait(false);
+        MySqlConnection connection = null;
+        try
+        {
+            connection = new MySqlConnection(_connectionString);
+            await connection.OpenAsync(_cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            // The caller only receives a connection on success, even for readers that own their connection.
+            connection?.Dispose();
+            throw;
+        }
+        finally
+        {
+            // Release before executing SQL so slow queries and nested batches do not block other opens.
+            OpenGate.Release();
+        }
+    }
+
     /// <inheritdoc />
     public async Task<T> ExecuteSQLBatchAsync<T>(Func<IDbConnection, Task<T>> batch, bool closeConnection = true, bool throwDbException = true, bool throwGenericException = true, bool throwSystemException = true)
     {
@@ -42,8 +71,8 @@ public partial class DataBase : IDataBase
 
         try
         {
-            connection = new MySqlConnection(_connectionString);
-            await connection.OpenAsync(_cancellationToken).ConfigureAwait(false);
+            // Only opening is serialized. A returned reader can keep this connection until it closes.
+            connection = await OpenConnectionAsync().ConfigureAwait(false);
             res = await batch(connection).ConfigureAwait(false);
         }
         catch (MySqlException ex)
@@ -93,8 +122,8 @@ public partial class DataBase : IDataBase
 
         try
         {
-            connection = new MySqlConnection(_connectionString);
-            await connection.OpenAsync(_cancellationToken).ConfigureAwait(false);
+            // Use the same gate as ordinary batches, then let the transaction run independently.
+            connection = await OpenConnectionAsync().ConfigureAwait(false);
             transaction = await connection.BeginTransactionAsync(_cancellationToken).ConfigureAwait(false);
 
             res = await batch(transaction).ConfigureAwait(false);
