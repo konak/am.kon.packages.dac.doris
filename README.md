@@ -173,8 +173,31 @@ public sealed class ReportingDataBase : DataBase
 
 Because the public API follows `IDataBase`, derived classes can compose new helpers without re-implementing connection management or transaction handling.
 
+## Compatibility
+
+The package includes `netstandard2.1`, `net8.0` and `net10.0` assemblies. NuGet selects
+the .NET 8 assembly for .NET 9 consumers and the .NET 10 assembly for .NET 11.
+The portable assembly uses the minimum API level required by DAC primitives.
+Older .NET Core 3.1 and .NET 5–7 projects can compile against it, but some driver
+dependencies warn that these runtimes are unsupported. .NET Core 3.0 and
+.NET Framework are incompatible with the current dependency set.
+
 ## Testing the connection gate
 
-Run `dotnet run --project tests -c Release` with the .NET 10 SDK. The regression
-tests use a loopback listener that delays the database greeting so concurrent
+Use the .NET 10 SDK and install the .NET 8 runtime to run both test targets.
+The tests use a loopback listener that delays the database greeting so concurrent
 callers can be checked without a live database or credentials.
+
+```bash
+dotnet run --project tests -c Release -f net8.0
+dotnet run --project tests -c Release -f net10.0
+```
+
+## NuGet publication
+
+GitHub Actions builds, tests and packs on pull requests and pushes to `dev`,
+`master`, `beta` and `release`. Only pushes to `release` (the project's
+`PackageVersion`) or `beta` (with a `-beta.<run number>` suffix) publish the
+tested package to NuGet.org. Configure the repository's `NUGET_PUBLISH_SECRET`
+with publish access to this package before promoting a new version. Use a fresh
+version for each stable release. Duplicate uploads fail the workflow.

@@ -2,7 +2,8 @@
   <PropertyGroup>
     <!-- Run the regression suite as a standalone executable without changing consumer test runners. -->
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- Exercise both native driver builds. A .NET Standard library needs a runtime host. -->
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
