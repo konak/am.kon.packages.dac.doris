@@ -47,14 +47,59 @@ jobs:
           fi
           dotnet pack "$PROJECT" -c Release --no-build -o artifacts -p:PackageVersion="$version"
 
-      # PRs only validate. Only this step can see the NuGet key, which the CLI reads from the environment.
-      - name: Publish to NuGet.org
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/release' || github.ref == 'refs/heads/beta')
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_PUBLISH_SECRET }}
+      # Pass the tested package to a clean runner. Build and test steps never need OIDC access.
+      - name: Save the Doris package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: doris-package
+          path: artifacts/am.kon.packages.dac.doris.*.nupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: package
+    # Only a release or beta push in this repository can request a publishing identity.
+    if: github.event_name == 'push' && github.repository == 'konak/am.kon.packages.dac.doris' && (github.ref == 'refs/heads/release' || github.ref == 'refs/heads/beta')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: doris-package
+          path: artifacts
+
+      # Check the embedded ID as well as the filename before requesting a key.
+      - name: Verify the single Doris package
         run: |
-          if [[ -z "$NUGET_API_KEY" ]]; then
-            echo "::error::Configure NUGET_PUBLISH_SECRET for this repository before publishing."
-            exit 1
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          from zipfile import ZipFile
+
+          package, = Path("artifacts").glob("*.nupkg")
+          with ZipFile(package) as archive:
+              manifest, = [name for name in archive.namelist() if name.endswith(".nuspec")]
+              metadata = ElementTree.fromstring(archive.read(manifest))
+          if metadata.findtext("./{*}metadata/{*}id") != "am.kon.packages.dac.doris":
+              raise SystemExit("Unexpected NuGet package ID")
+          PY
+
+      # NuGet binds this workflow to the konak account and issues a short-lived key for this run.
+      - name: Sign in to NuGet.org with GitHub OIDC
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: konak
+
+      - name: Publish to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          test -n "$NUGET_API_KEY"
           dotnet nuget push artifacts/am.kon.packages.dac.doris.*.nupkg --source https://api.nuget.org/v3/index.json

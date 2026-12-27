@@ -198,6 +198,11 @@ dotnet run --project tests -c Release -f net10.0
 GitHub Actions builds, tests and packs on pull requests and pushes to `dev`,
 `master`, `beta` and `release`. Only pushes to `release` (the project's
 `PackageVersion`) or `beta` (with a `-beta.<run number>` suffix) publish the
-tested package to NuGet.org. Configure the repository's `NUGET_PUBLISH_SECRET`
-with publish access to this package before promoting a new version. Use a fresh
-version for each stable release. Duplicate uploads fail the workflow.
+tested package to NuGet.org. Use a fresh version for each stable release.
+Duplicate uploads fail the workflow.
+
+Only the publish job can request a GitHub OIDC token. It checks the package ID
+and uses [NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)
+to obtain a short-lived key. The policy must match GitHub owner `konak`,
+repository `am.kon.packages.dac.doris`, workflow file `dotnet.yml` and no
+environment. Limit its package scope to `am.kon.packages.dac.doris`.
