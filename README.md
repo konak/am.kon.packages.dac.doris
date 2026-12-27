@@ -59,6 +59,14 @@ database.FillData(
 
 `FillData` buffers rows into a `DataTable` or `DataSet` before applying optional paging (`startRecord`, `maxRecords`). `GetDataTable`/`GetDataSet` just allocate a container and call `FillData`.
 
+## Concurrent connections
+
+With multiple hosts configured, MySql.Data may share mutable connection settings between
+connections. The wrapper serializes construction and opening across all its instances in
+the same process. Queries, readers and transactions run outside the gate. Direct uses of
+MySql.Data bypass it. A slow connection attempt can delay other opens. The cancellation
+token supplied to `DataBase` also applies while waiting for the gate.
+
 ## Batch helpers and transactions
 
 Use `ExecuteSQLBatchAsync` when you want to reuse a single open connection without starting a transaction:
@@ -164,3 +172,9 @@ public sealed class ReportingDataBase : DataBase
 ```
 
 Because the public API follows `IDataBase`, derived classes can compose new helpers without re-implementing connection management or transaction handling.
+
+## Testing the connection gate
+
+Run `dotnet run --project tests -c Release` with the .NET 10 SDK. The regression
+tests use a loopback listener that delays the database greeting so concurrent
+callers can be checked without a live database or credentials.
