@@ -1,0 +1,60 @@
+name: Doris NuGet
+
+on:
+  push:
+    branches: [dev, master, beta, release]
+  pull_request:
+    branches: [dev, master, beta, release]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PROJECT: src/am.kon.packages.dac.doris.csproj
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # SDK 10 builds all assets. Install the .NET 8 runtime too so tests exercise both driver builds.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      # The tests reference the library, but the solution under src does not include the tests.
+      - name: Restore and build all library targets
+        run: |
+          dotnet restore tests
+          dotnet build "$PROJECT" -c Release --no-restore
+
+      - name: Run the connection regression suite
+        run: |
+          dotnet run --project tests -c Release -f net8.0 --no-restore
+          dotnet run --project tests -c Release -f net10.0 --no-restore
+
+      - name: Pack the tested binaries
+        run: |
+          version=$(dotnet msbuild "$PROJECT" -getProperty:PackageVersion)
+          # A beta build must never claim the stable version reserved for release.
+          if [[ "${GITHUB_BASE_REF:-$GITHUB_REF_NAME}" == beta ]]; then
+            version="$version-beta.$GITHUB_RUN_NUMBER"
+          fi
+          dotnet pack "$PROJECT" -c Release --no-build -o artifacts -p:PackageVersion="$version"
+
+      # PRs only validate. Only this step can see the NuGet key, which the CLI reads from the environment.
+      - name: Publish to NuGet.org
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/release' || github.ref == 'refs/heads/beta')
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_PUBLISH_SECRET }}
+        run: |
+          if [[ -z "$NUGET_API_KEY" ]]; then
+            echo "::error::Configure NUGET_PUBLISH_SECRET for this repository before publishing."
+            exit 1
+          fi
+          dotnet nuget push artifacts/am.kon.packages.dac.doris.*.nupkg --source https://api.nuget.org/v3/index.json
